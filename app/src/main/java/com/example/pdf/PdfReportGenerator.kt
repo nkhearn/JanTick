@@ -47,6 +47,7 @@ object PdfReportGenerator {
     private const val MAX_Y = PAGE_HEIGHT - MARGIN - FOOTER_HEIGHT
 
     private val dateTimeFormatter = SimpleDateFormat("MMM d, yyyy • h:mm a", Locale.getDefault())
+    private val tickedDateFormatter = SimpleDateFormat("MMM d, yyyy", Locale.getDefault())
     private val fileDateFormatter = SimpleDateFormat("yyyyMMdd_HHmm", Locale.getDefault())
 
     fun suggestedFileName(runWithItems: RunWithItems): String {
@@ -190,6 +191,11 @@ object PdfReportGenerator {
         val itemNotePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(120, 53, 15)
             textSize = 9.5f
+        }
+        val tickedDatePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(21, 128, 61)
+            textSize = 8.5f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         val footerPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(100, 116, 139)
@@ -350,7 +356,9 @@ object PdfReportGenerator {
                     getY = { y },
                     setY = { newY -> y = newY },
                     item = item,
+                    showTickedDate = runWithItems.frequencyEnum.showsTickedDate,
                     itemTitlePaint = itemTitlePaint,
+                    tickedDatePaint = tickedDatePaint,
                     itemNotePaint = itemNotePaint,
                     emeraldPaint = emeraldPaint,
                     borderPaint = borderPaint,
@@ -389,7 +397,9 @@ object PdfReportGenerator {
         getY: () -> Float,
         setY: (Float) -> Unit,
         item: MaintenanceRunItemEntity,
+        showTickedDate: Boolean,
         itemTitlePaint: TextPaint,
+        tickedDatePaint: TextPaint,
         itemNotePaint: TextPaint,
         emeraldPaint: Paint,
         borderPaint: Paint,
@@ -397,6 +407,12 @@ object PdfReportGenerator {
     ) {
         val textWidth = (CONTENT_WIDTH - 34f).toInt()
         val titleLayout = createStaticLayout(item.title, itemTitlePaint, textWidth)
+        val tickedDateText = if (showTickedDate && item.isTicked && item.tickedAtMillis != null) {
+            "Ticked: ${tickedDateFormatter.format(Date(item.tickedAtMillis))}"
+        } else {
+            null
+        }
+        val tickedDateHeight = if (tickedDateText != null) 13f else 0f
         val noteLayout = if (item.note.isNotBlank()) {
             createStaticLayout("Note: ${item.note}", itemNotePaint, (CONTENT_WIDTH - 46f).toInt())
         } else {
@@ -405,7 +421,7 @@ object PdfReportGenerator {
         val photos = item.photoPaths().filter { File(it).exists() }.take(3)
         val photoRowHeight = if (photos.isNotEmpty()) 68f else 0f
         val noteHeight = noteLayout?.let { it.height + 12f } ?: 0f
-        val rowHeight = maxOf(20f, titleLayout.height.toFloat()) + noteHeight + photoRowHeight + 10f
+        val rowHeight = maxOf(20f, titleLayout.height.toFloat()) + tickedDateHeight + noteHeight + photoRowHeight + 10f
 
         ensureSpace(rowHeight)
         val currentCanvas = canvasProvider()
@@ -432,6 +448,11 @@ object PdfReportGenerator {
         titleLayout.draw(currentCanvas)
         currentCanvas.restore()
         cy += maxOf(18f, titleLayout.height.toFloat()) + 4f
+
+        if (tickedDateText != null) {
+            currentCanvas.drawText(tickedDateText, MARGIN + 26f, cy + 8f, tickedDatePaint)
+            cy += tickedDateHeight
+        }
 
         if (noteLayout != null) {
             val nRect = RectF(MARGIN + 26f, cy, PAGE_WIDTH - MARGIN, cy + noteLayout.height + 8f)

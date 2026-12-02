@@ -3,7 +3,11 @@ package com.example.data
 enum class ChecklistFrequency(val displayName: String) {
     DAILY("Daily"),
     WEEKLY("Weekly"),
-    MONTHLY("Monthly");
+    MONTHLY("Monthly"),
+    YEARLY("Yearly");
+
+    val showsTickedDate: Boolean
+        get() = this == WEEKLY || this == MONTHLY || this == YEARLY
 
     companion object {
         fun fromString(value: String): ChecklistFrequency {
@@ -35,7 +39,8 @@ object DefaultSchoolTemplates {
         "Restrooms",
         "Classrooms & Cafeteria",
         "Safety & Mechanical",
-        "Grounds & Exterior"
+        "Grounds & Exterior",
+        "Building-Wide"
     )
 
     fun tasksFor(frequency: ChecklistFrequency): List<SeedTask> = when (frequency) {
@@ -73,6 +78,10 @@ object DefaultSchoolTemplates {
             SeedTask("Restrooms", "Deep-scrub restroom tile floors and inspect under-sink plumbing traps"),
             SeedTask("Grounds & Exterior", "Inspect playground equipment bolts, surfacing, and perimeter fencing"),
             SeedTask("Grounds & Exterior", "Check exterior floodlights, roof access hatches, and gutter downspouts")
+        )
+        ChecklistFrequency.YEARLY -> listOf(
+            SeedTask("Building-Wide", "Clean carpets"),
+            SeedTask("Building-Wide", "Deep clean")
         )
     }
 }

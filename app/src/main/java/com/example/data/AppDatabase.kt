@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [
@@ -12,7 +14,7 @@ import androidx.room.RoomDatabase
         MaintenanceRunEntity::class,
         MaintenanceRunItemEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -24,13 +26,37 @@ abstract class AppDatabase : RoomDatabase() {
         @Volatile
         private var instance: AppDatabase? = null
 
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE maintenance_run_items ADD COLUMN tickedAtMillis INTEGER")
+                val cursor = db.query(
+                    "SELECT COUNT(*) FROM checklist_templates WHERE frequency = ?",
+                    arrayOf(ChecklistFrequency.YEARLY.name)
+                )
+                val yearlyCount = cursor.use {
+                    if (it.moveToFirst()) it.getInt(0) else 0
+                }
+                if (yearlyCount == 0) {
+                    DefaultSchoolTemplates.tasksFor(ChecklistFrequency.YEARLY).forEachIndexed { index, task ->
+                        db.execSQL(
+                            "INSERT INTO checklist_templates (frequency, zone, title, sortOrder) VALUES (?, ?, ?, ?)",
+                            arrayOf<Any>(ChecklistFrequency.YEARLY.name, task.zone, task.title, index)
+                        )
+                    }
+                }
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
                     "custodian_check.db"
-                ).build().also { instance = it }
+                )
+                    .addMigrations(MIGRATION_1_2)
+                    .build()
+                    .also { instance = it }
             }
         }
     }

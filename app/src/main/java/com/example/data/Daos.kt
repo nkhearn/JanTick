@@ -107,8 +107,8 @@ interface MaintenanceRunDao {
     @Update
     suspend fun updateRunItems(items: List<MaintenanceRunItemEntity>)
 
-    @Query("UPDATE maintenance_run_items SET isTicked = :isTicked WHERE id = :itemId")
-    suspend fun updateItemTick(itemId: Long, isTicked: Boolean)
+    @Query("UPDATE maintenance_run_items SET isTicked = :isTicked, tickedAtMillis = :tickedAtMillis WHERE id = :itemId")
+    suspend fun updateItemTick(itemId: Long, isTicked: Boolean, tickedAtMillis: Long?)
 
     @Query("UPDATE maintenance_run_items SET note = :note, photoPathsJson = :photoPathsJson WHERE id = :itemId")
     suspend fun updateItemDetails(itemId: Long, note: String, photoPathsJson: String)

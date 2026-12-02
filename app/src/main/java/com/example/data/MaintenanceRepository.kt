@@ -85,7 +85,8 @@ class MaintenanceRepository(
     }
 
     suspend fun toggleItemTick(itemId: Long, isTicked: Boolean) {
-        runDao.updateItemTick(itemId, isTicked)
+        val tickedAt = if (isTicked) System.currentTimeMillis() else null
+        runDao.updateItemTick(itemId, isTicked, tickedAt)
     }
 
     suspend fun updateItemDetails(itemId: Long, note: String, photoPaths: List<String>) {

@@ -64,6 +64,7 @@ data class MaintenanceRunItemEntity(
     val title: String,
     val sortOrder: Int,
     val isTicked: Boolean = false,
+    val tickedAtMillis: Long? = null,
     val note: String = "",
     val photoPathsJson: String = "[]"
 ) {

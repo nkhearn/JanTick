@@ -14,6 +14,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -55,19 +56,86 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `seeds default daily weekly and monthly checklists`() = runTest {
+    fun `seeds default daily weekly monthly and yearly checklists`() = runTest {
         repository.ensureInitialized()
 
         val dailyRun = repository.observeActiveRun(ChecklistFrequency.DAILY).first()
         val weeklyRun = repository.observeActiveRun(ChecklistFrequency.WEEKLY).first()
         val monthlyRun = repository.observeActiveRun(ChecklistFrequency.MONTHLY).first()
+        val yearlyRun = repository.observeActiveRun(ChecklistFrequency.YEARLY).first()
 
         assertNotNull(dailyRun)
         assertNotNull(weeklyRun)
         assertNotNull(monthlyRun)
+        assertNotNull(yearlyRun)
         assertTrue(dailyRun!!.items.size >= 10)
         assertTrue(weeklyRun!!.items.isNotEmpty())
         assertTrue(monthlyRun!!.items.isNotEmpty())
+        assertEquals(listOf("Clean carpets", "Deep clean"), yearlyRun!!.items.map { it.title })
+    }
+
+    @Test
+    fun `toggling item records tickedAtMillis date and clears when unticked`() = runTest {
+        repository.ensureInitialized()
+        val yearlyRun = repository.observeActiveRun(ChecklistFrequency.YEARLY).first()!!
+        val item = yearlyRun.items.first()
+        assertNull(item.tickedAtMillis)
+
+        repository.toggleItemTick(item.id, true)
+        val afterTick = repository.observeActiveRun(ChecklistFrequency.YEARLY).first()!!.items.first()
+        assertTrue(afterTick.isTicked)
+        assertNotNull(afterTick.tickedAtMillis)
+
+        repository.toggleItemTick(item.id, false)
+        val afterUntick = repository.observeActiveRun(ChecklistFrequency.YEARLY).first()!!.items.first()
+        assertTrue(!afterUntick.isTicked)
+        assertNull(afterUntick.tickedAtMillis)
+    }
+
+    @Test
+    fun `migration 1 to 2 preserves existing data and adds yearly defaults`() = runTest {
+        val dbName = "migration_test.db"
+        context.deleteDatabase(dbName)
+        val sqliteDb = context.openOrCreateDatabase(dbName, Context.MODE_PRIVATE, null)
+        sqliteDb.execSQL("CREATE TABLE IF NOT EXISTS school_profile (id INTEGER NOT NULL PRIMARY KEY, schoolName TEXT NOT NULL, custodianName TEXT NOT NULL, campusLabel TEXT NOT NULL)")
+        sqliteDb.execSQL("CREATE TABLE IF NOT EXISTS checklist_templates (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, frequency TEXT NOT NULL, zone TEXT NOT NULL, title TEXT NOT NULL, sortOrder INTEGER NOT NULL)")
+        sqliteDb.execSQL("CREATE INDEX IF NOT EXISTS index_checklist_templates_frequency_sortOrder ON checklist_templates (frequency, sortOrder)")
+        sqliteDb.execSQL("CREATE TABLE IF NOT EXISTS maintenance_runs (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, frequency TEXT NOT NULL, status TEXT NOT NULL, createdAtMillis INTEGER NOT NULL, finalizedAtMillis INTEGER, finalizationNote TEXT NOT NULL, schoolNameSnapshot TEXT NOT NULL, custodianNameSnapshot TEXT NOT NULL, campusSnapshot TEXT NOT NULL)")
+        sqliteDb.execSQL("CREATE INDEX IF NOT EXISTS index_maintenance_runs_frequency_status ON maintenance_runs (frequency, status)")
+        sqliteDb.execSQL("CREATE TABLE IF NOT EXISTS maintenance_run_items (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, runId INTEGER NOT NULL, templateId INTEGER, zone TEXT NOT NULL, title TEXT NOT NULL, sortOrder INTEGER NOT NULL, isTicked INTEGER NOT NULL, note TEXT NOT NULL, photoPathsJson TEXT NOT NULL, FOREIGN KEY(runId) REFERENCES maintenance_runs(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
+        sqliteDb.execSQL("CREATE INDEX IF NOT EXISTS index_maintenance_run_items_runId_sortOrder ON maintenance_run_items (runId, sortOrder)")
+
+        sqliteDb.execSQL("INSERT INTO school_profile (id, schoolName, custodianName, campusLabel) VALUES (1, 'Lincoln High', 'Sam', 'North Wing')")
+        sqliteDb.execSQL("INSERT INTO checklist_templates (frequency, zone, title, sortOrder) VALUES ('DAILY', 'Hallways', 'Sweep foyer', 0)")
+        sqliteDb.execSQL("INSERT INTO maintenance_runs (id, frequency, status, createdAtMillis, finalizedAtMillis, finalizationNote, schoolNameSnapshot, custodianNameSnapshot, campusSnapshot) VALUES (10, 'DAILY', 'COMPLETED', 1000, 2000, 'Done', 'Lincoln High', 'Sam', 'North Wing')")
+        sqliteDb.execSQL("INSERT INTO maintenance_run_items (runId, templateId, zone, title, sortOrder, isTicked, note, photoPathsJson) VALUES (10, 1, 'Hallways', 'Sweep foyer', 0, 1, 'Clean', '[]')")
+        sqliteDb.version = 1
+        sqliteDb.close()
+
+        val migratedDb = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
+            .allowMainThreadQueries()
+            .addMigrations(AppDatabase.MIGRATION_1_2)
+            .build()
+        val migratedRepo = MaintenanceRepository(
+            migratedDb.schoolProfileDao(),
+            migratedDb.checklistTemplateDao(),
+            migratedDb.maintenanceRunDao(),
+            PhotoStorageManager(context)
+        )
+        migratedRepo.ensureInitialized()
+
+        val profile = migratedRepo.schoolProfile.first()!!
+        assertEquals("Lincoln High", profile.schoolName)
+
+        val archived = migratedRepo.observeRunById(10).first()!!
+        assertEquals("Sweep foyer", archived.items.single().title)
+        assertNull(archived.items.single().tickedAtMillis)
+
+        val yearlyRun = migratedRepo.observeActiveRun(ChecklistFrequency.YEARLY).first()!!
+        assertEquals(listOf("Clean carpets", "Deep clean"), yearlyRun.items.map { it.title })
+
+        migratedDb.close()
+        context.deleteDatabase(dbName)
     }
 
     @Test

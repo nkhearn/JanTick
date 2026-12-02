@@ -53,6 +53,13 @@ import com.example.data.RunStatus
 import com.example.ui.theme.LocalCustodianColors
 import com.example.ui.theme.MonoMetricStyle
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+fun formatTickedDate(millis: Long): String {
+    return SimpleDateFormat("MMM d, yyyy", Locale.getDefault()).format(Date(millis))
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -71,11 +78,13 @@ fun FrequencySegmentedSelector(
                 ChecklistFrequency.DAILY -> stringResource(R.string.freq_daily)
                 ChecklistFrequency.WEEKLY -> stringResource(R.string.freq_weekly)
                 ChecklistFrequency.MONTHLY -> stringResource(R.string.freq_monthly)
+                ChecklistFrequency.YEARLY -> stringResource(R.string.freq_yearly)
             }
             SegmentedButton(
                 selected = selected == frequency,
                 onClick = { onSelect(frequency) },
                 shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
+                icon = {},
                 colors = SegmentedButtonDefaults.colors(
                     activeContainerColor = MaterialTheme.colorScheme.primary,
                     activeContentColor = MaterialTheme.colorScheme.onPrimary,
@@ -86,8 +95,10 @@ fun FrequencySegmentedSelector(
             ) {
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.labelLarge,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis
                 )
             }

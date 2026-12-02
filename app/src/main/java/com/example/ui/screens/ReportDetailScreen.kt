@@ -72,6 +72,7 @@ import com.example.ui.components.PhotoPreviewDialog
 import com.example.ui.components.PhotoThumbnailRow
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.ZoneSectionHeader
+import com.example.ui.components.formatTickedDate
 import com.example.ui.theme.LocalCustodianColors
 import com.example.ui.theme.MonoMetricStyle
 import java.io.File
@@ -272,6 +273,7 @@ fun ReportDetailScreen(
                         items(zoneItems, key = { it.id }) { item ->
                             ArchivedItemRow(
                                 item = item,
+                                showTickedDate = runWithItems.frequencyEnum.showsTickedDate,
                                 onPreviewPhoto = { previewPhotoPath = it }
                             )
                         }
@@ -417,10 +419,18 @@ private fun ReportHeaderSummaryCard(runWithItems: RunWithItems) {
 @Composable
 private fun ArchivedItemRow(
     item: MaintenanceRunItemEntity,
+    showTickedDate: Boolean,
     onPreviewPhoto: (String) -> Unit
 ) {
     val semantic = LocalCustodianColors.current
     val photos = remember(item.photoPathsJson) { item.photoPaths().filter { File(it).exists() } }
+    val tickedDateText = remember(showTickedDate, item.isTicked, item.tickedAtMillis) {
+        if (showTickedDate && item.isTicked && item.tickedAtMillis != null) {
+            "Ticked ${formatTickedDate(item.tickedAtMillis)}"
+        } else {
+            null
+        }
+    }
 
     Card(
         shape = RoundedCornerShape(12.dp),
@@ -437,11 +447,21 @@ private fun ArchivedItemRow(
                     modifier = Modifier.size(22.dp)
                 )
                 Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = item.title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (tickedDateText != null) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = tickedDateText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = semantic.verified
+                        )
+                    }
+                }
             }
 
             if (item.note.isNotBlank()) {

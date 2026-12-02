@@ -11,6 +11,7 @@
     <string name="freq_daily">Daily</string>
     <string name="freq_weekly">Weekly</string>
     <string name="freq_monthly">Monthly</string>
+    <string name="freq_yearly">Yearly</string>
     <string name="filter_all">All</string>
 
     <!-- Checklist Screen -->

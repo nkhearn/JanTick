@@ -78,6 +78,7 @@ import com.example.ui.components.FrequencySegmentedSelector
 import com.example.ui.components.PhotoPreviewDialog
 import com.example.ui.components.PhotoThumbnailRow
 import com.example.ui.components.ZoneSectionHeader
+import com.example.ui.components.formatTickedDate
 import com.example.ui.theme.LocalCustodianColors
 import com.example.ui.theme.MonoMetricStyle
 import java.io.File
@@ -200,6 +201,7 @@ fun ChecklistsScreen(
                             ) { item ->
                                 ChecklistTaskCard(
                                     item = item,
+                                    showTickedDate = uiState.frequency.showsTickedDate,
                                     onToggleTick = { onToggleTick(item) },
                                     onOpenDetails = { editingItem = item },
                                     onPreviewPhoto = { previewPhotoPath = it }
@@ -341,6 +343,7 @@ private fun ProgressSummaryCard(
 @Composable
 private fun ChecklistTaskCard(
     item: MaintenanceRunItemEntity,
+    showTickedDate: Boolean,
     onToggleTick: () -> Unit,
     onOpenDetails: () -> Unit,
     onPreviewPhoto: (String) -> Unit
@@ -348,6 +351,13 @@ private fun ChecklistTaskCard(
     val semantic = LocalCustodianColors.current
     val photos = remember(item.photoPathsJson) { item.photoPaths().filter { File(it).exists() } }
     val hasNote = item.note.isNotBlank()
+    val tickedDateText = remember(showTickedDate, item.isTicked, item.tickedAtMillis) {
+        if (showTickedDate && item.isTicked && item.tickedAtMillis != null) {
+            "Ticked ${formatTickedDate(item.tickedAtMillis)}"
+        } else {
+            null
+        }
+    }
 
     val containerColor by animateColorAsState(
         targetValue = if (item.isTicked) {
@@ -400,18 +410,27 @@ private fun ChecklistTaskCard(
 
                 Spacer(modifier = Modifier.width(12.dp))
 
-                Text(
-                    text = item.title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = if (item.isTicked) FontWeight.Normal else FontWeight.Medium,
-                    color = if (item.isTicked) {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    },
-                    textDecoration = if (item.isTicked) TextDecoration.LineThrough else TextDecoration.None,
-                    modifier = Modifier.weight(1f)
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = if (item.isTicked) FontWeight.Normal else FontWeight.Medium,
+                        color = if (item.isTicked) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                        textDecoration = if (item.isTicked) TextDecoration.LineThrough else TextDecoration.None
+                    )
+                    if (tickedDateText != null) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = tickedDateText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = semantic.verified
+                        )
+                    }
+                }
 
                 Spacer(modifier = Modifier.width(8.dp))
 
