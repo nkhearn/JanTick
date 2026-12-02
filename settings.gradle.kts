@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Custodian Check"
+rootProject.name = "JanTick"
 
 include(":app")

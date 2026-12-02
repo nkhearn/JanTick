@@ -210,7 +210,7 @@ object PdfReportGenerator {
         fun drawFooter(currentCanvas: Canvas, pNum: Int) {
             currentCanvas.drawLine(MARGIN, PAGE_HEIGHT - MARGIN - 20f, PAGE_WIDTH - MARGIN, PAGE_HEIGHT - MARGIN - 20f, borderPaint)
             currentCanvas.drawText(
-                "Custodian Check • School Maintenance Record #CC-${run.id.toString().padStart(4, '0')}",
+                "JanTick • School Maintenance Record #CC-${run.id.toString().padStart(4, '0')}",
                 MARGIN,
                 PAGE_HEIGHT - MARGIN - 6f,
                 footerPaint
