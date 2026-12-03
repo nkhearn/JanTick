@@ -28,6 +28,9 @@ interface ChecklistTemplateDao {
     @Query("SELECT * FROM checklist_templates WHERE frequency = :frequency ORDER BY sortOrder ASC, id ASC")
     suspend fun getTemplatesByFrequencyOnce(frequency: String): List<ChecklistTemplateEntity>
 
+    @Query("SELECT * FROM checklist_templates ORDER BY frequency ASC, sortOrder ASC, id ASC")
+    suspend fun getAllTemplatesOnce(): List<ChecklistTemplateEntity>
+
     @Query("SELECT COUNT(*) FROM checklist_templates")
     suspend fun countTemplates(): Int
 

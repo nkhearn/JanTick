@@ -260,4 +260,66 @@ class MaintenanceRepository(
         }
         runDao.deleteRunById(runId)
     }
+
+    suspend fun getProfileForExport(): SchoolProfileEntity {
+        return schoolProfileDao.getProfileOnce() ?: SchoolProfileEntity()
+    }
+
+    suspend fun exportProfileJson(): String {
+        return ConfigTransferManager.serializeProfile(getProfileForExport())
+    }
+
+    suspend fun importProfileFromJson(jsonText: String): Result<SchoolProfileEntity> {
+        val parsed = ConfigTransferManager.parseProfile(jsonText)
+        parsed.onSuccess { profile ->
+            schoolProfileDao.upsertProfile(profile)
+        }
+        return parsed
+    }
+
+    suspend fun exportChecklistsJson(): String {
+        val allTemplates = templateDao.getAllTemplatesOnce()
+        val grouped = ChecklistFrequency.entries.associateWith { freq ->
+            allTemplates.filter { it.frequency == freq.name }.sortedBy { it.sortOrder }
+        }
+        return ConfigTransferManager.serializeChecklists(grouped)
+    }
+
+    suspend fun importChecklistsMap(imported: Map<ChecklistFrequency, List<SeedTask>>) {
+        initMutex.withLock {
+            imported.forEach { (freq, tasks) ->
+                templateDao.deleteTemplatesByFrequency(freq.name)
+                val entities = tasks.mapIndexed { idx, task ->
+                    ChecklistTemplateEntity(
+                        frequency = freq.name,
+                        zone = task.zone,
+                        title = task.title,
+                        sortOrder = idx
+                    )
+                }
+                val insertedIds = if (entities.isNotEmpty()) {
+                    templateDao.insertTemplates(entities)
+                } else {
+                    emptyList()
+                }
+
+                val activeRun = runDao.getActiveRunOnce(freq.name)
+                if (activeRun != null) {
+                    runDao.deleteItemsByRunId(activeRun.id)
+                    val freshItems = entities.mapIndexed { idx, tmpl ->
+                        MaintenanceRunItemEntity(
+                            runId = activeRun.id,
+                            templateId = insertedIds.getOrNull(idx),
+                            zone = tmpl.zone,
+                            title = tmpl.title,
+                            sortOrder = idx
+                        )
+                    }
+                    if (freshItems.isNotEmpty()) {
+                        runDao.insertRunItems(freshItems)
+                    }
+                }
+            }
+        }
+    }
 }

@@ -79,4 +79,16 @@
     <string name="cd_move_down">Move task down</string>
     <string name="cd_edit_task">Edit task</string>
     <string name="cd_delete_task">Delete task</string>
+    <string name="btn_export_profile">Export Profile</string>
+    <string name="btn_import_profile">Import Profile</string>
+    <string name="btn_export_checklists">Export Checklists</string>
+    <string name="btn_import_checklists">Import Checklists</string>
+    <string name="btn_save_to_device">Save to Device</string>
+    <string name="btn_share_file">Share File</string>
+    <string name="btn_import_replace">Import &amp; Replace</string>
+    <string name="dialog_export_profile_title">Export School Profile</string>
+    <string name="dialog_export_profile_body">Save or share your school and custodian details as a standalone profile file.</string>
+    <string name="dialog_export_checklists_title">Export All Checklists</string>
+    <string name="dialog_export_checklists_body">Save or share all Daily, Weekly, Monthly, and Yearly checklists as a separate file for another school to import.</string>
+    <string name="dialog_import_checklists_title">Import Checklists?</string>
 </resources>

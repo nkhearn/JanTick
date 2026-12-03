@@ -4,8 +4,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.ChecklistFrequency
 import com.example.data.ChecklistTemplateEntity
+import com.example.data.ConfigTransferManager
 import com.example.data.MaintenanceRepository
 import com.example.data.SchoolProfileEntity
+import com.example.data.SeedTask
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -85,6 +87,40 @@ class SetupViewModel(
         val freq = selectedFrequency.value
         viewModelScope.launch {
             repository.resetFrequencyToDefaults(freq)
+        }
+    }
+
+    suspend fun buildProfileExportPayload(
+        schoolName: String,
+        custodianName: String,
+        campusLabel: String
+    ): Pair<String, String> {
+        repository.updateSchoolProfile(schoolName, custodianName, campusLabel)
+        val profile = repository.getProfileForExport()
+        val fileName = ConfigTransferManager.suggestedProfileFileName(profile)
+        val json = ConfigTransferManager.serializeProfile(profile)
+        return fileName to json
+    }
+
+    suspend fun importProfileJson(jsonText: String): Result<SchoolProfileEntity> {
+        return repository.importProfileFromJson(jsonText)
+    }
+
+    suspend fun buildChecklistsExportPayload(): Pair<String, String> {
+        val profile = repository.getProfileForExport()
+        val fileName = ConfigTransferManager.suggestedChecklistsFileName(profile)
+        val json = repository.exportChecklistsJson()
+        return fileName to json
+    }
+
+    fun applyImportedChecklists(
+        imported: Map<ChecklistFrequency, List<SeedTask>>,
+        onComplete: (Int) -> Unit
+    ) {
+        viewModelScope.launch {
+            repository.importChecklistsMap(imported)
+            val totalTasks = imported.values.sumOf { it.size }
+            onComplete(totalTasks)
         }
     }
 }

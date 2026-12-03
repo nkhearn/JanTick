@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,14 +26,19 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -46,20 +53,32 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.ChecklistFrequency
 import com.example.data.ChecklistTemplateEntity
+import com.example.data.ConfigTransferManager
 import com.example.data.DefaultSchoolTemplates
+import com.example.data.SchoolProfileEntity
+import com.example.data.SeedTask
 import com.example.ui.SetupUiState
 import com.example.ui.components.FrequencySegmentedSelector
 import com.example.ui.theme.LocalCustodianColors
+import kotlinx.coroutines.launch
+
+private enum class ExportTarget {
+    PROFILE,
+    CHECKLISTS
+}
 
 @Composable
 fun SetupScreen(
@@ -71,9 +90,16 @@ fun SetupScreen(
     onMoveTask: (Long, Boolean) -> Unit,
     onDeleteTask: (Long) -> Unit,
     onRestoreDefaults: () -> Unit,
+    onBuildProfileExport: suspend (String, String, String) -> Pair<String, String>,
+    onImportProfileJson: suspend (String) -> Result<SchoolProfileEntity>,
+    onBuildChecklistsExport: suspend () -> Pair<String, String>,
+    onApplyImportedChecklists: (Map<ChecklistFrequency, List<SeedTask>>, (Int) -> Unit) -> Unit,
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
     var schoolName by remember { mutableStateOf(uiState.profile.schoolName) }
     var custodianName by remember { mutableStateOf(uiState.profile.custodianName) }
     var campusLabel by remember { mutableStateOf(uiState.profile.campusLabel) }
@@ -87,6 +113,65 @@ fun SetupScreen(
     var showAddDialog by remember { mutableStateOf(false) }
     var editingTemplate by remember { mutableStateOf<ChecklistTemplateEntity?>(null) }
     var showRestoreDialog by remember { mutableStateOf(false) }
+    var exportChoiceTarget by remember { mutableStateOf<ExportTarget?>(null) }
+    var pendingExportJson by remember { mutableStateOf<Pair<ExportTarget, String>?>(null) }
+    var pendingImportedChecklists by remember { mutableStateOf<Map<ChecklistFrequency, List<SeedTask>>?>(null) }
+
+    val saveFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        val pending = pendingExportJson
+        pendingExportJson = null
+        if (uri != null && pending != null) {
+            scope.launch {
+                val ok = ConfigTransferManager.writeTextToUri(context, uri, pending.second)
+                val label = if (pending.first == ExportTarget.PROFILE) "Profile" else "Checklists"
+                onShowMessage(if (ok) "$label exported successfully" else "Failed to export $label")
+            }
+        }
+    }
+
+    val importProfileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val text = ConfigTransferManager.readTextFromUri(context, uri)
+                if (text == null) {
+                    onShowMessage("Unable to read selected file")
+                    return@launch
+                }
+                onImportProfileJson(text)
+                    .onSuccess { imported ->
+                        onShowMessage("Imported profile: ${imported.schoolName}")
+                    }
+                    .onFailure { err ->
+                        onShowMessage(err.message ?: "Invalid profile file")
+                    }
+            }
+        }
+    }
+
+    val importChecklistsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val text = ConfigTransferManager.readTextFromUri(context, uri)
+                if (text == null) {
+                    onShowMessage("Unable to read selected file")
+                    return@launch
+                }
+                ConfigTransferManager.parseChecklists(text)
+                    .onSuccess { parsed ->
+                        pendingImportedChecklists = parsed
+                    }
+                    .onFailure { err ->
+                        onShowMessage(err.message ?: "Invalid checklists file")
+                    }
+            }
+        }
+    }
 
     Box(
         contentAlignment = Alignment.TopCenter,
@@ -177,6 +262,51 @@ fun SetupScreen(
                                 Text(stringResource(R.string.btn_save_profile))
                             }
                         }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+                        HorizontalDivider(color = LocalCustodianColors.current.cardBorder)
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            OutlinedButton(
+                                onClick = { exportChoiceTarget = ExportTarget.PROFILE },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("setup_export_profile_button")
+                            ) {
+                                Icon(Icons.Filled.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = stringResource(R.string.btn_export_profile),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    importProfileLauncher.launch(arrayOf("application/json", "text/*", "*/*"))
+                                },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("setup_import_profile_button")
+                            ) {
+                                Icon(Icons.Filled.FileOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = stringResource(R.string.btn_import_profile),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -189,6 +319,71 @@ fun SetupScreen(
                     style = MaterialTheme.typography.titleLarge
                 )
                 Spacer(modifier = Modifier.height(8.dp))
+
+                // Separate checklists import/export bar
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, LocalCustodianColors.current.cardBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text(
+                            text = "Share or Transfer All Checklists",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Exports Daily, Weekly, Monthly, and Yearly lists in one standalone file (separate from your school profile).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            OutlinedButton(
+                                onClick = { exportChoiceTarget = ExportTarget.CHECKLISTS },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("setup_export_checklists_button")
+                            ) {
+                                Icon(Icons.Filled.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = stringResource(R.string.btn_export_checklists),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    importChecklistsLauncher.launch(arrayOf("application/json", "text/*", "*/*"))
+                                },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("setup_import_checklists_button")
+                            ) {
+                                Icon(Icons.Filled.FileOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = stringResource(R.string.btn_import_checklists),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
                 FrequencySegmentedSelector(
                     selected = uiState.frequency,
                     onSelect = onSelectFrequency,
@@ -275,6 +470,132 @@ fun SetupScreen(
 
             item { Spacer(modifier = Modifier.height(16.dp)) }
         }
+    }
+
+    exportChoiceTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { exportChoiceTarget = null },
+            title = {
+                Text(
+                    text = stringResource(
+                        if (target == ExportTarget.PROFILE) {
+                            R.string.dialog_export_profile_title
+                        } else {
+                            R.string.dialog_export_checklists_title
+                        }
+                    )
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = stringResource(
+                            if (target == ExportTarget.PROFILE) {
+                                R.string.dialog_export_profile_body
+                            } else {
+                                R.string.dialog_export_checklists_body
+                            }
+                        ),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Button(
+                        onClick = {
+                            exportChoiceTarget = null
+                            scope.launch {
+                                val (fileName, json) = if (target == ExportTarget.PROFILE) {
+                                    onBuildProfileExport(schoolName, custodianName, campusLabel)
+                                } else {
+                                    onBuildChecklistsExport()
+                                }
+                                pendingExportJson = target to json
+                                saveFileLauncher.launch(fileName)
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .testTag("export_save_to_device_button")
+                    ) {
+                        Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(stringResource(R.string.btn_save_to_device))
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            exportChoiceTarget = null
+                            scope.launch {
+                                val (fileName, json) = if (target == ExportTarget.PROFILE) {
+                                    onBuildProfileExport(schoolName, custodianName, campusLabel)
+                                } else {
+                                    onBuildChecklistsExport()
+                                }
+                                val file = ConfigTransferManager.createShareFile(context, fileName, json)
+                                val subject = if (target == ExportTarget.PROFILE) {
+                                    "JanTick School Profile"
+                                } else {
+                                    "JanTick Maintenance Checklists"
+                                }
+                                ConfigTransferManager.shareJsonFile(
+                                    context = context,
+                                    file = file,
+                                    chooserTitle = subject,
+                                    subject = subject
+                                )
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .testTag("export_share_file_button")
+                    ) {
+                        Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(stringResource(R.string.btn_share_file))
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { exportChoiceTarget = null }) {
+                    Text(stringResource(R.string.btn_cancel))
+                }
+            }
+        )
+    }
+
+    pendingImportedChecklists?.let { importedMap ->
+        val summaryLines = importedMap.entries.joinToString("\n") { (freq, tasks) ->
+            "• ${freq.displayName}: ${tasks.size} task${if (tasks.size == 1) "" else "s"}"
+        }
+        AlertDialog(
+            onDismissRequest = { pendingImportedChecklists = null },
+            title = { Text(stringResource(R.string.dialog_import_checklists_title)) },
+            text = {
+                Text(
+                    text = "Found checklists:\n$summaryLines\n\nImporting will replace the corresponding checklist templates on this device. Your school profile and past saved reports will not be affected.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val toApply = importedMap
+                        pendingImportedChecklists = null
+                        onApplyImportedChecklists(toApply) { total ->
+                            onShowMessage("Imported $total checklist tasks")
+                        }
+                    },
+                    modifier = Modifier.testTag("confirm_import_checklists_button")
+                ) {
+                    Text(stringResource(R.string.btn_import_replace))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingImportedChecklists = null }) {
+                    Text(stringResource(R.string.btn_cancel))
+                }
+            }
+        )
     }
 
     if (showAddDialog) {

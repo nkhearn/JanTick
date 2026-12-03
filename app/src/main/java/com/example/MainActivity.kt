@@ -279,6 +279,10 @@ fun CustodianCheckApp(factory: AppViewModelFactory) {
                             onMoveTask = setupViewModel::moveTask,
                             onDeleteTask = setupViewModel::deleteTask,
                             onRestoreDefaults = setupViewModel::restoreDefaults,
+                            onBuildProfileExport = setupViewModel::buildProfileExportPayload,
+                            onImportProfileJson = setupViewModel::importProfileJson,
+                            onBuildChecklistsExport = setupViewModel::buildChecklistsExportPayload,
+                            onApplyImportedChecklists = setupViewModel::applyImportedChecklists,
                             onShowMessage = { msg ->
                                 scope.launch { snackbarHostState.showSnackbar(msg) }
                             }

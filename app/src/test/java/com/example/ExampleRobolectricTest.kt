@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.AppDatabase
 import com.example.data.ChecklistFrequency
+import com.example.data.ConfigTransferManager
 import com.example.data.MaintenanceRepository
 import com.example.data.PhotoStorageManager
 import com.example.data.RunStatus
@@ -198,5 +199,39 @@ class ExampleRobolectricTest {
 
         val archived = repository.observeRunById(archivedId).first()!!
         assertTrue(archived.items.none { it.title == "Test pressure relief valve" })
+    }
+
+    @Test
+    fun `export and import profile and checklists as separate files`() = runTest {
+        repository.ensureInitialized()
+        repository.updateSchoolProfile("Riverside High", "Alex Rivera", "East Wing")
+        val profileJson = repository.exportProfileJson()
+
+        // Create a second school's profile and custom checklists
+        repository.updateSchoolProfile("Maple Primary", "Pat Lee", "Main Block")
+        repository.addTemplateItem(ChecklistFrequency.YEARLY, "Gym", "Refinish court floor")
+        val checklistsJson = repository.exportChecklistsJson()
+
+        // Cross-file validation rejects mismatched file types
+        assertTrue(repository.importProfileFromJson(checklistsJson).isFailure)
+        assertTrue(ConfigTransferManager.parseChecklists(profileJson).isFailure)
+
+        // Importing profile updates school profile without changing checklists
+        val importedProfileResult = repository.importProfileFromJson(profileJson)
+        assertTrue(importedProfileResult.isSuccess)
+        val currentProfile = repository.schoolProfile.first()!!
+        assertEquals("Riverside High", currentProfile.schoolName)
+        assertEquals("Alex Rivera", currentProfile.custodianName)
+        assertEquals("East Wing", currentProfile.campusLabel)
+
+        // Importing checklists from Maple Primary updates active checklists without altering Riverside High's profile
+        val parsedChecklists = ConfigTransferManager.parseChecklists(checklistsJson).getOrThrow()
+        repository.importChecklistsMap(parsedChecklists)
+
+        val profileAfterChecklistImport = repository.schoolProfile.first()!!
+        assertEquals("Riverside High", profileAfterChecklistImport.schoolName)
+
+        val yearlyRun = repository.observeActiveRun(ChecklistFrequency.YEARLY).first()!!
+        assertTrue(yearlyRun.items.any { it.title == "Refinish court floor" })
     }
 }
